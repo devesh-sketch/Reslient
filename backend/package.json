@@ -1,0 +1,19 @@
+{
+  "name": "rural-edelivery-backend",
+  "version": "1.0.0",
+  "description": "Backend API for Rural eDelivery Partner Platform (State -> District -> Block)",
+  "main": "src/app.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/app.js",
+    "dev": "node --watch src/app.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2"
+  }
+}
