@@ -14,7 +14,16 @@ export default function OrdersFeed({
   acceptingId,
   liveConnected,
 }) {
-  if (!activeArea) return null;
+  if (!activeArea) {
+    return (
+      <section className="card card-pad" style={{ textAlign: 'center', padding: 34, marginBottom: 20 }}>
+        <h3 style={{ margin: '0 0 6px' }}>Select Your Operating Area First</h3>
+        <p style={{ margin: 0, color: 'var(--text-muted)' }}>
+          Pick (a) State, (b) District, and (c) Block above to receive live orders in your area.
+        </p>
+      </section>
+    );
+  }
 
   return (
     <section className="card card-pad">
@@ -31,7 +40,7 @@ export default function OrdersFeed({
           </div>
           <p style={{ margin: '2px 0 0', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
             {selectedOptionId === 'ALL'
-              ? 'Any new Customer or Dealer order placed in this Block appears at the top for you to receive.'
+              ? 'Any new Customer or Dealer order placed in this Block appears here for you to receive.'
               : 'Filtered by selected delivery option.'}
           </p>
         </div>

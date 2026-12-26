@@ -11,7 +11,6 @@ import {
 import Navbar from './components/Navbar';
 import AuthView from './components/AuthView';
 import AreaSelector from './components/AreaSelector';
-import DeliveryOptionsPanel from './components/DeliveryOptionsPanel';
 import OrdersFeed from './components/OrdersFeed';
 import ActiveDeliveries from './components/ActiveDeliveries';
 import SimulateOrderModal from './components/SimulateOrderModal';
@@ -247,23 +246,6 @@ export default function App() {
     setSelectedOptionId('ALL');
   }
 
-  async function handleTogglePartnerOption(optionId) {
-    if (!partner) return;
-    const current = new Set(partner.enabledOptions || []);
-    if (current.has(optionId)) {
-      current.delete(optionId);
-    } else {
-      current.add(optionId);
-    }
-    const updated = Array.from(current);
-    const res = await apiFetch('/auth/options', {
-      method: 'PATCH',
-      body: JSON.stringify({ enabledOptions: updated }),
-    });
-    setPartner(res.partner);
-    await loadDashboardData();
-  }
-
   async function handleAcceptOrder(orderId) {
     setAcceptingId(orderId);
     try {
@@ -367,10 +349,10 @@ export default function App() {
               <div className={`step-card ${activeArea ? 'active' : ''}`}>
                 <div className="step-num">3</div>
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Delivery Options</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Open Orders in Block</div>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                     {activeArea
-                      ? `${options.filter((o) => o.isEnabledByPartner).length} enabled · ${availableDeliveries.length} open orders`
+                      ? `${availableDeliveries.length} open orders in ${activeArea.block}`
                       : 'Waiting for Block selection'}
                   </div>
                 </div>
@@ -444,7 +426,7 @@ export default function App() {
                 className={`tab-btn ${portalTab === 'options' ? 'active' : ''}`}
                 onClick={() => setPortalTab('options')}
               >
-                Delivery Options & Open Orders ({availableDeliveries.length})
+                Open Orders in Block ({availableDeliveries.length})
               </button>
               <button
                 type="button"
@@ -456,29 +438,19 @@ export default function App() {
             </div>
 
             {portalTab === 'options' ? (
-              <>
-                <DeliveryOptionsPanel
-                  options={options}
-                  activeArea={activeArea}
-                  selectedOptionId={selectedOptionId}
-                  onSelectOptionFilter={setSelectedOptionId}
-                  onTogglePartnerOption={handleTogglePartnerOption}
-                />
-
-                <OrdersFeed
-                  activeArea={activeArea}
-                  deliveries={availableDeliveries}
-                  selectedOptionId={selectedOptionId}
-                  paymentFilter={paymentFilter}
-                  sortBy={sortBy}
-                  onPaymentFilterChange={setPaymentFilter}
-                  onSortChange={setSortBy}
-                  onAcceptOrder={handleAcceptOrder}
-                  onOpenSimulate={() => setShowSimulateModal(true)}
-                  acceptingId={acceptingId}
-                  liveConnected={liveConnected}
-                />
-              </>
+              <OrdersFeed
+                activeArea={activeArea}
+                deliveries={availableDeliveries}
+                selectedOptionId={selectedOptionId}
+                paymentFilter={paymentFilter}
+                sortBy={sortBy}
+                onPaymentFilterChange={setPaymentFilter}
+                onSortChange={setSortBy}
+                onAcceptOrder={handleAcceptOrder}
+                onOpenSimulate={() => setShowSimulateModal(true)}
+                acceptingId={acceptingId}
+                liveConnected={liveConnected}
+              />
             ) : (
               <ActiveDeliveries
                 deliveries={myDeliveries}
