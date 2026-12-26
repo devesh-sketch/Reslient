@@ -4,9 +4,9 @@ const TOKEN_KEY = 'rural_edelivery_token';
 const SENDER_TOKEN_KEY = 'rural_edelivery_sender_token';
 const SERVER_URL_KEY = 'rural_edelivery_server_url';
 const FORCE_OFFLINE_KEY = 'rural_edelivery_force_offline';
-export const DEFAULT_PUBLIC_SERVER = 'https://neck-showcase-portrait-courtesy.trycloudflare.com';
+export const DEFAULT_PUBLIC_SERVER = 'https://resilient-rural-edelivery.onrender.com';
 export const DEFAULT_SHARED_SERVER = DEFAULT_PUBLIC_SERVER;
-export const DEFAULT_LAN_SERVER = 'http://10.141.37.214:5001';
+export const DEFAULT_LAN_SERVER = 'http://10.95.46.214:5001';
 
 export function isApkRuntime() {
   if (typeof window === 'undefined') return false;
@@ -67,11 +67,11 @@ export function buildStreamUrl(state, district, block, token) {
   );
 }
 
-export async function testServerHealth(candidateUrl) {
+export async function testServerHealth(candidateUrl, timeoutMs = 8000) {
   const clean = normalizeServerUrl(candidateUrl);
   const url = clean ? `${clean}/api/health` : '/api/health';
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 2200);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(url, { signal: ctrl.signal });
     const data = await res.json().catch(() => ({}));
@@ -93,24 +93,32 @@ export async function autoDetectSharedServer() {
   const saved = getServerUrl();
   if (saved) {
     try {
-      await testServerHealth(saved);
+      await testServerHealth(saved, 8000);
       return { connected: true, mode: 'server', url: saved };
     } catch {
-      return { connected: false, mode: isApkRuntime() ? 'offline' : 'error', url: saved };
+      if (!isApkRuntime() || !saved.includes('trycloudflare.com')) {
+        return { connected: false, mode: isApkRuntime() ? 'offline' : 'error', url: saved };
+      }
+      // Clear expired quick-tunnel URL on APK and fall through to permanent Render server
+      setServerUrl('');
     }
   }
 
   if (isApkRuntime()) {
-    for (const candidate of [DEFAULT_PUBLIC_SERVER, DEFAULT_LAN_SERVER]) {
-      try {
-        await testServerHealth(candidate);
-        setServerUrl(candidate);
-        return { connected: true, mode: 'server', url: candidate };
-      } catch {
-        // try next candidate
-      }
+    try {
+      await testServerHealth(DEFAULT_PUBLIC_SERVER, 10000);
+      setServerUrl(DEFAULT_PUBLIC_SERVER);
+      return { connected: true, mode: 'server', url: DEFAULT_PUBLIC_SERVER };
+    } catch {
+      // fallback to LAN
     }
-    return { connected: false, mode: 'offline', url: '' };
+    try {
+      await testServerHealth(DEFAULT_LAN_SERVER, 1500);
+      setServerUrl(DEFAULT_LAN_SERVER);
+      return { connected: true, mode: 'server', url: DEFAULT_LAN_SERVER };
+    } catch {
+      return { connected: false, mode: 'offline', url: '' };
+    }
   }
 
   try {

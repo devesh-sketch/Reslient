@@ -102,7 +102,7 @@ export default function ServerSyncModal({ syncStatus, onClose, onSynced }) {
             <label>Shared Backend Server URL (Public HTTPS or Same Wi-Fi)</label>
             <input
               className="input"
-              placeholder="https://neck-showcase-portrait-courtesy.trycloudflare.com"
+              placeholder="https://resilient-rural-edelivery.onrender.com"
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
               required
