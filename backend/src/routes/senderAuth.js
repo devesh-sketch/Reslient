@@ -1,6 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { db, randomDigits } = require('../db');
+const { db, normalizePhone, randomDigits } = require('../db');
 const { DELIVERY_OPTIONS } = require('../data/ruralAreas');
 const { requireSenderAuth, signSenderToken } = require('../middleware/auth');
 
@@ -116,7 +116,7 @@ router.post('/register', (req, res) => {
   } = req.body || {};
 
   const cleanType = String(accountType).toUpperCase() === 'CUSTOMER' ? 'CUSTOMER' : 'DEALER';
-  const cleanPhone = String(phone || '').replace(/\D/g, '');
+  const cleanPhone = normalizePhone(phone);
 
   if (!fullName || String(fullName).trim().length < 2) {
     return res.status(400).json({ error: 'Please enter your full name.' });
@@ -175,7 +175,7 @@ router.post('/register', (req, res) => {
 router.post('/login', (req, res) => {
   const { identifier, password } = req.body || {};
   const raw = String(identifier || '').trim();
-  const cleanDigits = raw.replace(/\D/g, '');
+  const cleanDigits = normalizePhone(raw);
 
   if (!raw || !password) {
     return res.status(400).json({ error: 'User ID (or Mobile Number) and Password are required.' });

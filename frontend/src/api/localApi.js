@@ -165,6 +165,20 @@ const SAMPLE_TEMPLATES = [
   },
 ];
 
+function normalizePhone(phone) {
+  let digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length > 10) {
+    if (digits.startsWith('0091') && digits.length === 14) {
+      digits = digits.slice(4);
+    } else if (digits.startsWith('91') && digits.length === 12) {
+      digits = digits.slice(2);
+    } else if (digits.startsWith('0') && digits.length === 11) {
+      digits = digits.slice(1);
+    }
+  }
+  return digits;
+}
+
 function randomDigits(len) {
   let out = '';
   for (let i = 0; i < len; i += 1) {
@@ -402,8 +416,8 @@ export async function handleLocalApi(path, options = {}, token = '') {
 
   if (pathname === '/deliveries/public/book' && method === 'POST') {
     const cleanSenderType = String(body.senderType || 'CUSTOMER').toUpperCase() === 'DEALER' ? 'DEALER' : 'CUSTOMER';
-    const cleanSenderPhone = String(body.senderPhone || '').replace(/\D/g, '');
-    const cleanReceiverPhone = String(body.receiverPhone || '').replace(/\D/g, '');
+    const cleanSenderPhone = normalizePhone(body.senderPhone);
+    const cleanReceiverPhone = normalizePhone(body.receiverPhone);
     if (!body.senderName || String(body.senderName).trim().length < 2) {
       throw new Error('Please enter the Customer or Dealer name.');
     }
@@ -539,7 +553,7 @@ export async function handleLocalApi(path, options = {}, token = '') {
       return { deliveries: [attachPartner(found)] };
     }
     if (query.phone) {
-      const clean = String(query.phone).replace(/\D/g, '');
+      const clean = normalizePhone(query.phone);
       const list = db.deliveries
         .filter((d) => d.senderPhone === clean || d.customerPhone === clean)
         .sort((a, b) => b.id - a.id)
@@ -572,7 +586,7 @@ export async function handleLocalApi(path, options = {}, token = '') {
 
   if (pathname === '/sender-auth/register' && method === 'POST') {
     const cleanType = String(body.accountType || 'DEALER').toUpperCase() === 'CUSTOMER' ? 'CUSTOMER' : 'DEALER';
-    const cleanPhone = String(body.phone || '').replace(/\D/g, '');
+    const cleanPhone = normalizePhone(body.phone);
     if (!body.fullName || String(body.fullName).trim().length < 2) {
       throw new Error('Please enter your full name.');
     }
@@ -615,7 +629,7 @@ export async function handleLocalApi(path, options = {}, token = '') {
 
   if (pathname === '/sender-auth/login' && method === 'POST') {
     const raw = String(body.identifier || '').trim();
-    const digits = raw.replace(/\D/g, '');
+    const digits = normalizePhone(raw);
     const acc = db.senderAccounts.find(
       (a) =>
         (a.userCode.toUpperCase() === raw.toUpperCase() || (digits && a.phone === digits)) &&
@@ -647,7 +661,7 @@ export async function handleLocalApi(path, options = {}, token = '') {
   }
 
   if (pathname === '/auth/register' && method === 'POST') {
-    const cleanPhone = String(body.phone || '').replace(/\D/g, '');
+    const cleanPhone = normalizePhone(body.phone);
     if (!body.fullName || String(body.fullName).trim().length < 2) {
       throw new Error('Please enter your full name (at least 2 characters).');
     }
@@ -684,10 +698,15 @@ export async function handleLocalApi(path, options = {}, token = '') {
   }
 
   if (pathname === '/auth/login' && method === 'POST') {
-    const cleanPhone = String(body.phone || '').replace(/\D/g, '');
-    const partner = db.partners.find((p) => p.phone === cleanPhone && p.password === String(body.password || ''));
+    const rawIdentifier = String(body.identifier || body.phone || '').trim();
+    const cleanPhone = normalizePhone(rawIdentifier);
+    const partner = db.partners.find(
+      (p) =>
+        (p.partnerCode.toUpperCase() === rawIdentifier.toUpperCase() || (cleanPhone && p.phone === cleanPhone)) &&
+        p.password === String(body.password || '')
+    );
     if (!partner) {
-      throw new Error('Invalid mobile number or password.');
+      throw new Error('Invalid mobile number / Partner ID or password.');
     }
     const areas = db.areas.filter((a) => a.partnerId === partner.id);
     return { token: `offline:${partner.id}`, partner: publicPartner(partner), areas };

@@ -1,6 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { db, randomDigits } = require('../db');
+const { db, normalizePhone, randomDigits } = require('../db');
 const { DELIVERY_OPTIONS, findBlockInfo } = require('../data/ruralAreas');
 const { requireAuth, signPartnerToken } = require('../middleware/auth');
 
@@ -62,7 +62,7 @@ router.post('/register', (req, res) => {
     block,
   } = req.body || {};
 
-  const cleanPhone = String(phone || '').replace(/\D/g, '');
+  const cleanPhone = normalizePhone(phone);
   if (!fullName || String(fullName).trim().length < 2) {
     return res.status(400).json({ error: 'Please enter your full name (at least 2 characters).' });
   }
@@ -126,16 +126,22 @@ router.post('/register', (req, res) => {
 });
 
 router.post('/login', (req, res) => {
-  const { phone, password } = req.body || {};
-  const cleanPhone = String(phone || '').replace(/\D/g, '');
+  const { identifier, phone, password } = req.body || {};
+  const rawIdentifier = String(identifier || phone || '').trim();
+  const cleanPhone = normalizePhone(rawIdentifier);
 
-  if (!cleanPhone || !password) {
-    return res.status(400).json({ error: 'Mobile number and password are required.' });
+  if (!rawIdentifier || !password) {
+    return res.status(400).json({ error: 'Mobile number (or Partner ID) and password are required.' });
   }
 
-  const partnerRow = db.prepare('SELECT * FROM partners WHERE phone = ?').get(cleanPhone);
+  const partnerRow = db
+    .prepare(
+      `SELECT * FROM partners
+       WHERE upper(partner_code) = upper(?) OR (phone = ? AND ? != '')`
+    )
+    .get(rawIdentifier, cleanPhone, cleanPhone);
   if (!partnerRow || !bcrypt.compareSync(String(password), partnerRow.password_hash)) {
-    return res.status(401).json({ error: 'Invalid mobile number or password.' });
+    return res.status(401).json({ error: 'Invalid mobile number / Partner ID or password.' });
   }
 
   const token = signPartnerToken(partnerRow);

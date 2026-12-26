@@ -315,11 +315,29 @@ function seedDemoDealer() {
   );
 }
 
+/**
+ * Strip formatting and optional +91 / 0 country-code prefixes from Indian mobile numbers.
+ */
+function normalizePhone(phone) {
+  let digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length > 10) {
+    if (digits.startsWith('0091') && digits.length === 14) {
+      digits = digits.slice(4);
+    } else if (digits.startsWith('91') && digits.length === 12) {
+      digits = digits.slice(2);
+    } else if (digits.startsWith('0') && digits.length === 11) {
+      digits = digits.slice(1);
+    }
+  }
+  return digits;
+}
+
 seedDemoPartner();
 seedDemoDealer();
 
 module.exports = {
   db,
   ensureBlockOrdersSeeded,
+  normalizePhone,
   randomDigits,
 };

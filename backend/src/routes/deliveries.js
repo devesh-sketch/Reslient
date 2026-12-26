@@ -1,6 +1,6 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
-const { db, ensureBlockOrdersSeeded, randomDigits } = require('../db');
+const { db, ensureBlockOrdersSeeded, normalizePhone, randomDigits } = require('../db');
 const { DELIVERY_OPTIONS, findBlockInfo, calculateOrderFees } = require('../data/ruralAreas');
 const { requireAuth, optionalSenderAuth, JWT_SECRET } = require('../middleware/auth');
 
@@ -192,8 +192,8 @@ router.post('/public/book', optionalSenderAuth, (req, res) => {
   } = req.body || {};
 
   const cleanSenderType = String(senderType).toUpperCase() === 'DEALER' ? 'DEALER' : 'CUSTOMER';
-  const cleanSenderPhone = String(senderPhone || '').replace(/\D/g, '');
-  const cleanReceiverPhone = String(receiverPhone || '').replace(/\D/g, '');
+  const cleanSenderPhone = normalizePhone(senderPhone);
+  const cleanReceiverPhone = normalizePhone(receiverPhone);
 
   if (!senderName || String(senderName).trim().length < 2) {
     return res.status(400).json({ error: 'Please enter the Customer or Dealer name.' });
@@ -330,7 +330,7 @@ router.get('/public/track', (req, res) => {
   }
 
   if (phone) {
-    const cleanPhone = String(phone).replace(/\D/g, '');
+    const cleanPhone = normalizePhone(phone);
     const rows = db
       .prepare(
         `SELECT * FROM deliveries

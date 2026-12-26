@@ -172,20 +172,33 @@ async function requestWithToken(path, options = {}, token = '') {
   }
 
   let response;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 65000) : null;
   try {
     response = await fetch(buildApiUrl(path), {
       ...options,
       headers,
+      signal: controller ? controller.signal : undefined,
     });
-  } catch {
+  } catch (err) {
     const target = getServerUrl() || window.location.origin;
+    if (err?.name === 'AbortError') {
+      throw new Error(
+        `Server (${target}) took too long to wake up. Please tap Login again in a few seconds.`
+      );
+    }
     throw new Error(
-      `Cannot reach shared server (${target}). Make sure both devices are on the same Wi-Fi/hotspot or check Server Sync settings.`
+      `Cannot reach shared server (${target}). If using the cloud server, wait 20–30s for it to wake up or check Server Sync settings.`
     );
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    if (response.status >= 502 && response.status <= 504) {
+      throw new Error('Cloud server is still waking up or redeploying. Please try again in 15–30 seconds.');
+    }
     throw new Error(data.error || `Request failed (${response.status})`);
   }
   return data;

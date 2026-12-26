@@ -257,14 +257,15 @@ export default function AuthView({ onAuthSuccess }) {
           <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
             <h3 style={{ margin: 0, fontSize: '1.08rem' }}>Welcome Back, Partner</h3>
             <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-              Log in with your registered mobile number to manage your operating Block and deliveries.
+              Log in with your registered mobile number (with or without +91) or Partner ID to manage your Block and deliveries.
             </p>
 
             <div className="field">
-              <label>Mobile Number</label>
+              <label>Mobile Number or Partner ID</label>
               <input
                 className="input"
-                placeholder="e.g., 9876543210"
+                autoComplete="username"
+                placeholder="e.g., 9876543210 or RDP-1001"
                 value={loginPhone}
                 onChange={(e) => setLoginPhone(e.target.value)}
                 required
@@ -276,6 +277,7 @@ export default function AuthView({ onAuthSuccess }) {
               <input
                 className="input"
                 type="password"
+                autoComplete="current-password"
                 placeholder="Enter your password"
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
@@ -289,7 +291,8 @@ export default function AuthView({ onAuthSuccess }) {
             </button>
 
             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 4 }}>
-              Demo credentials: <code>9876543210</code> / <code>demo1234</code>
+              Demo credentials: <code>9876543210</code> (or <code>RDP-1001</code>) / <code>demo1234</code>.
+              If a cloud server restart cleared temporary data, use Demo Login or register a new Partner account.
             </div>
           </form>
         )}
