@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { db, normalizePhone, randomDigits } = require('../db');
 const { DELIVERY_OPTIONS, findBlockInfo } = require('../data/ruralAreas');
-const { requireAuth, signPartnerToken } = require('../middleware/auth');
+const { requireAuth, issuePartnerSession, clearPartnerSession } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -116,7 +116,7 @@ router.post('/register', (req, res) => {
   }
 
   const partnerRow = db.prepare('SELECT * FROM partners WHERE id = ?').get(partnerId);
-  const token = signPartnerToken(partnerRow);
+  const token = issuePartnerSession(partnerRow);
 
   return res.status(201).json({
     token,
@@ -144,7 +144,7 @@ router.post('/login', (req, res) => {
     return res.status(401).json({ error: 'Invalid mobile number / Partner ID or password.' });
   }
 
-  const token = signPartnerToken(partnerRow);
+  const token = issuePartnerSession(partnerRow);
   return res.json({
     token,
     partner: formatPartner(partnerRow),
@@ -157,7 +157,7 @@ router.post('/demo', (_req, res) => {
   if (!partnerRow) {
     return res.status(404).json({ error: 'Demo partner account unavailable.' });
   }
-  const token = signPartnerToken(partnerRow);
+  const token = issuePartnerSession(partnerRow);
   return res.json({
     token,
     partner: formatPartner(partnerRow),
@@ -192,6 +192,11 @@ router.patch('/options', requireAuth, (req, res) => {
 
   const partnerRow = db.prepare('SELECT * FROM partners WHERE id = ?').get(req.partner.id);
   return res.json({ partner: formatPartner(partnerRow) });
+});
+
+router.post('/logout', requireAuth, (req, res) => {
+  clearPartnerSession(req.partner.id);
+  return res.json({ ok: true });
 });
 
 module.exports = router;

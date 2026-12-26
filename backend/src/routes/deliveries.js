@@ -1,8 +1,7 @@
 const express = require('express');
-const jwt = require('jsonwebtoken');
 const { db, ensureBlockOrdersSeeded, normalizePhone, randomDigits } = require('../db');
 const { DELIVERY_OPTIONS, findBlockInfo, calculateOrderFees } = require('../data/ruralAreas');
-const { requireAuth, optionalSenderAuth, JWT_SECRET } = require('../middleware/auth');
+const { requireAuth, optionalSenderAuth, verifyPartnerToken } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -402,9 +401,9 @@ router.get('/stream', (req, res) => {
   }
   let partner;
   try {
-    partner = jwt.verify(token, JWT_SECRET);
-  } catch {
-    return res.status(401).json({ error: 'Invalid session.' });
+    partner = verifyPartnerToken(token);
+  } catch (err) {
+    return res.status(err.status || 401).json({ error: err.message || 'Invalid session.', code: err.code });
   }
 
   const state = req.query.state;
@@ -434,8 +433,17 @@ router.get('/stream', (req, res) => {
 
   const heartbeat = setInterval(() => {
     try {
+      verifyPartnerToken(token);
       res.write(`: ping\n\n`);
-    } catch {
+    } catch (err) {
+      try {
+        if (err?.code === 'SESSION_REPLACED') {
+          res.write(`event: session_replaced\ndata: ${JSON.stringify({ error: err.message })}\n\n`);
+        }
+        res.end();
+      } catch {
+        // ignore closed socket
+      }
       clearInterval(heartbeat);
     }
   }, 25000);

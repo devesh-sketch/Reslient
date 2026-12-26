@@ -9,8 +9,8 @@ const VEHICLES = [
   'Mini Van / Pickup',
 ];
 
-export default function AuthView({ onAuthSuccess }) {
-  const [mode, setMode] = useState('register');
+export default function AuthView({ onAuthSuccess, sessionNotice = '' }) {
+  const [mode, setMode] = useState(sessionNotice ? 'login' : 'register');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -165,7 +165,7 @@ export default function AuthView({ onAuthSuccess }) {
           </button>
         </div>
 
-        {error && <div className="alert-error">{error}</div>}
+        {(error || sessionNotice) && <div className="alert-error">{error || sessionNotice}</div>}
 
         {mode === 'register' ? (
           <form onSubmit={handleRegister} style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>

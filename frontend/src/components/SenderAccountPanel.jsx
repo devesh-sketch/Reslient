@@ -7,6 +7,7 @@ export default function SenderAccountPanel({
   historyCount,
   onAuthSuccess,
   onLogout,
+  sessionNotice = '',
 }) {
   const [openAuth, setOpenAuth] = useState(false);
   const [mode, setMode] = useState('register'); // 'register' | 'login'
@@ -177,6 +178,12 @@ export default function SenderAccountPanel({
           </button>
         </div>
       </div>
+
+      {sessionNotice && (
+        <div className="alert-error" style={{ marginTop: 12, marginBottom: 0 }}>
+          {sessionNotice}
+        </div>
+      )}
 
       {openAuth && (
         <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--border)' }}>

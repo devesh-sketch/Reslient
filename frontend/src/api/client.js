@@ -199,6 +199,19 @@ async function requestWithToken(path, options = {}, token = '') {
     if (response.status >= 502 && response.status <= 504) {
       throw new Error('Cloud server is still waking up or redeploying. Please try again in 15–30 seconds.');
     }
+    if (response.status === 401 && token && typeof window !== 'undefined') {
+      const role = token === getSenderToken() ? 'sender' : 'partner';
+      window.dispatchEvent(
+        new CustomEvent('resilient-session-expired', {
+          detail: {
+            role,
+            code: data.code || 'SESSION_EXPIRED',
+            message:
+              data.error || 'Logged out because this account was signed in on another device.',
+          },
+        })
+      );
+    }
     throw new Error(data.error || `Request failed (${response.status})`);
   }
   return data;

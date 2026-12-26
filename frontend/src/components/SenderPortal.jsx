@@ -68,6 +68,7 @@ export default function SenderPortal({ hierarchy }) {
   const [submitting, setSubmitting] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [error, setError] = useState('');
+  const [senderSessionNotice, setSenderSessionNotice] = useState('');
   const [createdOrder, setCreatedOrder] = useState(null);
 
   // Tracking lookup
@@ -106,7 +107,31 @@ export default function SenderPortal({ hierarchy }) {
       });
   }, []);
 
+  useEffect(() => {
+    const onSessionExpired = (evt) => {
+      if (evt?.detail?.role === 'sender') {
+        setSenderToken('');
+        setSenderAccount(null);
+        setTrackedList([]);
+        setSenderSessionNotice(
+          evt.detail.message || 'Logged out because this account was signed in on another device.'
+        );
+      }
+    };
+    window.addEventListener('resilient-session-expired', onSessionExpired);
+    return () => window.removeEventListener('resilient-session-expired', onSessionExpired);
+  }, []);
+
+  useEffect(() => {
+    if (!senderAccount) return undefined;
+    const timer = setInterval(() => {
+      senderApiFetch('/sender-auth/me').catch(() => {});
+    }, 6000);
+    return () => clearInterval(timer);
+  }, [senderAccount]);
+
   function applySenderAccount(account, history) {
+    setSenderSessionNotice('');
     setSenderAccount(account);
     setSenderType(account.accountType || 'DEALER');
     setSenderName(account.shopName || account.fullName || '');
@@ -119,11 +144,16 @@ export default function SenderPortal({ hierarchy }) {
   }
 
   function handleSenderAuthSuccess(data) {
+    setSenderSessionNotice('');
     setSenderToken(data.token);
     applySenderAccount(data.account, data.history || []);
   }
 
   function handleSenderLogout() {
+    if (getSenderToken()) {
+      senderApiFetch('/sender-auth/logout', { method: 'POST' }).catch(() => {});
+    }
+    setSenderSessionNotice('');
     setSenderToken('');
     setSenderAccount(null);
     setTrackedList([]);
@@ -314,6 +344,7 @@ export default function SenderPortal({ hierarchy }) {
         historyCount={trackedList.length}
         onAuthSuccess={handleSenderAuthSuccess}
         onLogout={handleSenderLogout}
+        sessionNotice={senderSessionNotice}
       />
 
       {createdOrder && (

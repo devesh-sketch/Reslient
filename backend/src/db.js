@@ -28,6 +28,7 @@ db.exec(`
     id_last4 TEXT DEFAULT '',
     is_verified INTEGER NOT NULL DEFAULT 1,
     enabled_options_json TEXT NOT NULL DEFAULT '[]',
+    active_session_id TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
@@ -85,16 +86,26 @@ db.exec(`
     default_state TEXT DEFAULT '',
     default_district TEXT DEFAULT '',
     default_block TEXT DEFAULT '',
+    active_session_id TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
 
-const deliveryColumns = db
-  .prepare("PRAGMA table_info('deliveries')")
-  .all()
-  .map((c) => c.name);
+function ensureTableColumns(tableName, cols) {
+  const existingCols = db
+    .prepare(`PRAGMA table_info('${tableName}')`)
+    .all()
+    .map((c) => c.name);
+  for (const [col, def] of cols) {
+    if (!existingCols.includes(col)) {
+      db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${col} ${def};`);
+    }
+  }
+}
 
-const migrations = [
+ensureTableColumns('partners', [['active_session_id', "TEXT NOT NULL DEFAULT ''"]]);
+ensureTableColumns('sender_accounts', [['active_session_id', "TEXT NOT NULL DEFAULT ''"]]);
+ensureTableColumns('deliveries', [
   ['sender_type', "TEXT NOT NULL DEFAULT 'PARTNER_HUB'"],
   ['sender_name', "TEXT NOT NULL DEFAULT ''"],
   ['sender_phone', "TEXT NOT NULL DEFAULT ''"],
@@ -109,13 +120,7 @@ const migrations = [
   ['location_updated_at', 'TEXT'],
   ['sender_account_id', 'INTEGER'],
   ['sender_user_code', "TEXT NOT NULL DEFAULT ''"],
-];
-
-for (const [col, def] of migrations) {
-  if (!deliveryColumns.includes(col)) {
-    db.exec(`ALTER TABLE deliveries ADD COLUMN ${col} ${def};`);
-  }
-}
+]);
 
 function randomDigits(len) {
   let out = '';

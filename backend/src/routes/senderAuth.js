@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { db, normalizePhone, randomDigits } = require('../db');
 const { DELIVERY_OPTIONS } = require('../data/ruralAreas');
-const { requireSenderAuth, signSenderToken } = require('../middleware/auth');
+const { requireSenderAuth, issueSenderSession, clearSenderSession } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -163,7 +163,7 @@ router.post('/register', (req, res) => {
     );
 
   const accountRow = db.prepare('SELECT * FROM sender_accounts WHERE id = ?').get(result.lastInsertRowid);
-  const token = signSenderToken(accountRow);
+  const token = issueSenderSession(accountRow);
 
   return res.status(201).json({
     token,
@@ -192,7 +192,7 @@ router.post('/login', (req, res) => {
     return res.status(401).json({ error: 'Invalid User ID / Mobile Number or Password.' });
   }
 
-  const token = signSenderToken(accountRow);
+  const token = issueSenderSession(accountRow);
   return res.json({
     token,
     account: formatSenderAccount(accountRow),
@@ -205,7 +205,7 @@ router.post('/demo', (_req, res) => {
   if (!accountRow) {
     return res.status(404).json({ error: 'Demo dealer account unavailable.' });
   }
-  const token = signSenderToken(accountRow);
+  const token = issueSenderSession(accountRow);
   return res.json({
     token,
     account: formatSenderAccount(accountRow),
@@ -222,6 +222,11 @@ router.get('/me', requireSenderAuth, (req, res) => {
     account: formatSenderAccount(accountRow),
     history: getSenderHistory(accountRow),
   });
+});
+
+router.post('/logout', requireSenderAuth, (req, res) => {
+  clearSenderSession(req.sender.id);
+  return res.json({ ok: true });
 });
 
 module.exports = router;

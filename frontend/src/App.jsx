@@ -47,6 +47,7 @@ export default function App() {
   const [liveConnected, setLiveConnected] = useState(false);
   const [syncStatus, setSyncStatus] = useState({ connected: false, mode: 'server', url: '' });
   const [showSyncModal, setShowSyncModal] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState('');
 
   const loadHierarchy = useCallback(async () => {
     const data = await apiFetch('/areas/hierarchy');
@@ -111,6 +112,39 @@ export default function App() {
     init();
   }, [loadHierarchy]);
 
+  const clearLocalPartnerSession = useCallback((notice = '') => {
+    setToken('');
+    setPartner(null);
+    setAreas([]);
+    setActiveArea(null);
+    setOptions([]);
+    setAvailableDeliveries([]);
+    setMyDeliveries([]);
+    setIncomingOrder(null);
+    setLiveConnected(false);
+    setSessionNotice(notice);
+  }, []);
+
+  useEffect(() => {
+    const onSessionExpired = (evt) => {
+      if (evt?.detail?.role === 'partner') {
+        clearLocalPartnerSession(
+          evt.detail.message || 'Logged out because this account was signed in on another device.'
+        );
+      }
+    };
+    window.addEventListener('resilient-session-expired', onSessionExpired);
+    return () => window.removeEventListener('resilient-session-expired', onSessionExpired);
+  }, [clearLocalPartnerSession]);
+
+  useEffect(() => {
+    if (!partner || activeArea) return undefined;
+    const sessionPoll = setInterval(() => {
+      apiFetch('/auth/me').catch(() => {});
+    }, 5000);
+    return () => clearInterval(sessionPoll);
+  }, [partner, activeArea]);
+
   useEffect(() => {
     if (partner) {
       loadDashboardData().catch(() => {});
@@ -158,6 +192,18 @@ export default function App() {
         }
         loadDashboardData().catch(() => {});
       });
+      es.addEventListener('session_replaced', (evt) => {
+        try {
+          const payload = JSON.parse(evt.data);
+          clearLocalPartnerSession(
+            payload?.error || 'Logged out because this account was signed in on another device.'
+          );
+        } catch {
+          clearLocalPartnerSession(
+            'Logged out because this account was signed in on another device.'
+          );
+        }
+      });
       es.onerror = () => {
         setLiveConnected(false);
       };
@@ -177,9 +223,10 @@ export default function App() {
       window.removeEventListener('storage', handleStorage);
       clearInterval(pollTimer);
     };
-  }, [partner, activeArea, syncStatus, loadDashboardData]);
+  }, [partner, activeArea, syncStatus, loadDashboardData, clearLocalPartnerSession]);
 
   function handleAuthSuccess(data) {
+    setSessionNotice('');
     setToken(data.token);
     setPartner(data.partner);
     const list = data.areas || [];
@@ -188,13 +235,10 @@ export default function App() {
   }
 
   function handleLogout() {
-    setToken('');
-    setPartner(null);
-    setAreas([]);
-    setActiveArea(null);
-    setOptions([]);
-    setAvailableDeliveries([]);
-    setMyDeliveries([]);
+    if (getToken()) {
+      apiFetch('/auth/logout', { method: 'POST' }).catch(() => {});
+    }
+    clearLocalPartnerSession('');
   }
 
   function handleAreaUpdated(newAreas, newActiveArea) {
@@ -294,7 +338,7 @@ export default function App() {
         {roleMode === 'sender' ? (
           <SenderPortal hierarchy={hierarchy} />
         ) : !partner ? (
-          <AuthView onAuthSuccess={handleAuthSuccess} />
+          <AuthView onAuthSuccess={handleAuthSuccess} sessionNotice={sessionNotice} />
         ) : (
           <>
             <div className="stepper">
