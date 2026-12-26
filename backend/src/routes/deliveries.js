@@ -1,5 +1,5 @@
 const express = require('express');
-const { db, ensureBlockOrdersSeeded, normalizePhone, randomDigits } = require('../db');
+const { db, normalizePhone, randomDigits } = require('../db');
 const { DELIVERY_OPTIONS, findBlockInfo, calculateOrderFees } = require('../data/ruralAreas');
 const { requireAuth, optionalSenderAuth, verifyPartnerToken } = require('../middleware/auth');
 
@@ -361,7 +361,6 @@ router.get('/options', requireAuth, (req, res) => {
   let blockInfo = null;
 
   if (area) {
-    ensureBlockOrdersSeeded(area.state, area.district, area.block);
     blockInfo = findBlockInfo(area.state, area.district, area.block);
     const countRows = db
       .prepare(
@@ -463,8 +462,6 @@ router.get('/available', requireAuth, (req, res) => {
   if (!area) {
     return res.json({ area: null, deliveries: [] });
   }
-
-  ensureBlockOrdersSeeded(area.state, area.district, area.block);
 
   const { optionId, paymentMode, sort = 'newest' } = req.query;
   const conditions = [

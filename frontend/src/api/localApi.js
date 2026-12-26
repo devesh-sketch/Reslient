@@ -90,80 +90,14 @@ const DELIVERY_OPTIONS = [
   },
 ];
 
-const SAMPLE_TEMPLATES = [
-  {
-    deliveryOptionId: 'doorstep_parcel',
-    itemTitle: 'Solar Rechargeable LED Lantern & Phone Bank',
-    pickupHubSuffix: 'Block Parcel Hub',
-    customerName: 'Sunita Devi',
-    distanceKm: 5.4,
-    weightKg: 1.8,
-    roadNote: 'Paved Panchayat road up to village chauk',
-    paymentMode: 'COD',
-    codAmount: 899,
-    payoutInr: 52,
-  },
-  {
-    deliveryOptionId: 'block_express',
-    itemTitle: 'Urgent Tractor Fan Belt & Hardware Kit',
-    pickupHubSuffix: 'Block Bazaar Dispatch',
-    customerName: 'Mahendra Singh',
-    distanceKm: 3.8,
-    weightKg: 3.2,
-    roadNote: 'Main Block road, fast handover',
-    paymentMode: 'PREPAID',
-    codAmount: 0,
-    payoutInr: 80,
-  },
-  {
-    deliveryOptionId: 'agri_supply',
-    itemTitle: 'Hybrid Paddy Seed Pack (20 kg) & Micronutrient',
-    pickupHubSuffix: 'Block Krishi Kendra',
-    customerName: 'Harishchandra Patel',
-    distanceKm: 8.6,
-    weightKg: 22.0,
-    roadNote: 'Last 600m kachcha farm track (bike/e-rickshaw ok)',
-    paymentMode: 'COD',
-    codAmount: 1650,
-    payoutInr: 135,
-  },
-  {
-    deliveryOptionId: 'rural_pharmacy',
-    itemTitle: 'Essential Diabetes & BP Medicine Kit (Priority)',
-    pickupHubSuffix: 'Block CHC Medical Counter',
-    customerName: 'Kamla Verma',
-    distanceKm: 4.2,
-    weightKg: 0.6,
-    roadNote: 'Priority medical drop near Primary School',
-    paymentMode: 'PREPAID',
-    codAmount: 0,
-    payoutInr: 70,
-  },
-  {
-    deliveryOptionId: 'hub_pickup',
-    itemTitle: 'Batch of 4 E-Commerce Parcels (CSC Sahayata Point)',
-    pickupHubSuffix: 'Block Consolidation Center',
-    customerName: 'Gram CSC - Rajesh Kirana',
-    distanceKm: 6.9,
-    weightKg: 9.5,
-    roadNote: 'Single drop at Panchayat CSC / Kirana store',
-    paymentMode: 'PREPAID',
-    codAmount: 0,
-    payoutInr: 112,
-  },
-  {
-    deliveryOptionId: 'mandi_reverse',
-    itemTitle: 'SHG Handmade Pickle Crates -> Block Hub',
-    pickupHubSuffix: 'Village Mahila SHG Center',
-    customerName: 'Block Mandi Dispatch Desk',
-    distanceKm: 7.3,
-    weightKg: 15.0,
-    roadNote: 'Pickup from village SHG & drop at Block Hub',
-    paymentMode: 'PREPAID',
-    codAmount: 0,
-    payoutInr: 95,
-  },
-];
+const DEFAULT_SAMPLE_TITLES = new Set([
+  'Solar Rechargeable LED Lantern & Phone Bank',
+  'Urgent Tractor Fan Belt & Hardware Kit',
+  'Hybrid Paddy Seed Pack (20 kg) & Micronutrient',
+  'Essential Diabetes & BP Medicine Kit (Priority)',
+  'Batch of 4 E-Commerce Parcels (CSC Sahayata Point)',
+  'SHG Handmade Pickle Crates -> Block Hub',
+]);
 
 function normalizePhone(phone) {
   let digits = String(phone || '').replace(/\D/g, '');
@@ -248,6 +182,13 @@ function loadDb() {
     if (raw) {
       const parsed = JSON.parse(raw);
       ensureSenderAccountsInitialized(parsed);
+      if (!parsed.cleanedDefaultOrdersV1) {
+        parsed.deliveries = (parsed.deliveries || []).filter(
+          (d) => !(d.status === 'AVAILABLE' && !d.senderType && DEFAULT_SAMPLE_TITLES.has(d.itemTitle))
+        );
+        parsed.cleanedDefaultOrdersV1 = true;
+        saveDb(parsed);
+      }
       return parsed;
     }
   } catch {
@@ -273,6 +214,7 @@ function loadDb() {
     nextSenderId: 2,
     nextAreaId: 2,
     nextDeliveryId: 1,
+    cleanedDefaultOrdersV1: true,
     partners: [demoPartner],
     senderAccounts: [],
     areas: [
@@ -291,67 +233,12 @@ function loadDb() {
     deliveries: [],
   };
   ensureSenderAccountsInitialized(initialDb);
-  ensureBlockOrdersSeeded(initialDb, 'Uttar Pradesh', 'Varanasi', 'Pindra');
   saveDb(initialDb);
   return initialDb;
 }
 
 function saveDb(db) {
   localStorage.setItem(DB_KEY, JSON.stringify(db));
-}
-
-function ensureBlockOrdersSeeded(db, state, district, block) {
-  if (!state || !district || !block) return;
-  const count = db.deliveries.filter(
-    (d) =>
-      d.state.toLowerCase() === state.toLowerCase() &&
-      d.district.toLowerCase() === district.toLowerCase() &&
-      d.block.toLowerCase() === block.toLowerCase() &&
-      d.status === 'AVAILABLE'
-  ).length;
-  if (count >= 4) return;
-
-  const info = findBlockInfo(state, district, block);
-  const villages = info?.villages || [`${block} Khas`, `${block} Bazar`, `${block} CSC`, `${block} Rural`];
-  const pincode = info?.pincode || '221001';
-
-  SAMPLE_TEMPLATES.forEach((tpl, idx) => {
-    const opt = DELIVERY_OPTIONS.find((o) => o.id === tpl.deliveryOptionId);
-    const village = villages[idx % villages.length];
-    const id = db.nextDeliveryId++;
-    db.deliveries.push({
-      id,
-      trackingCode: `RDL-${randomDigits(6)}`,
-      state: info ? info.state : state,
-      district: info ? info.district : district,
-      block: info ? info.block : block,
-      village,
-      pincode,
-      deliveryOptionId: tpl.deliveryOptionId,
-      deliveryOptionName: opt?.name || tpl.deliveryOptionId,
-      deliveryCategory: opt?.category || 'General',
-      etaLabel: opt?.etaLabel || 'Same Day',
-      itemTitle: tpl.itemTitle,
-      pickupHub:
-        tpl.deliveryOptionId === 'mandi_reverse'
-          ? `${village} SHG Collection Point`
-          : `${block} ${tpl.pickupHubSuffix}`,
-      customerName: tpl.customerName,
-      customerPhone: `98${randomDigits(8)}`,
-      distanceKm: tpl.distanceKm,
-      weightKg: tpl.weightKg,
-      roadNote: tpl.roadNote,
-      paymentMode: tpl.paymentMode,
-      codAmount: tpl.codAmount,
-      payoutInr: tpl.payoutInr,
-      otpCode: String(1000 + Math.floor(Math.random() * 9000)),
-      status: 'AVAILABLE',
-      partnerId: null,
-      acceptedAt: null,
-      deliveredAt: null,
-      createdAt: new Date().toISOString(),
-    });
-  });
 }
 
 function getPartnerFromToken(db, token) {
@@ -782,7 +669,6 @@ export async function handleLocalApi(path, options = {}, token = '') {
       db.areas.unshift(area);
     }
 
-    ensureBlockOrdersSeeded(db, resolvedState, resolvedDistrict, resolvedBlock);
     saveDb(db);
 
     const areas = db.areas.filter((a) => a.partnerId === partner.id);
@@ -812,10 +698,6 @@ export async function handleLocalApi(path, options = {}, token = '') {
 
   if (pathname === '/deliveries/options' && method === 'GET') {
     const enabledSet = new Set(partner.enabledOptions || []);
-    if (activeArea) {
-      ensureBlockOrdersSeeded(db, activeArea.state, activeArea.district, activeArea.block);
-      saveDb(db);
-    }
     const optionsList = DELIVERY_OPTIONS.map((opt) => {
       const matching = activeArea
         ? db.deliveries.filter(
@@ -840,8 +722,6 @@ export async function handleLocalApi(path, options = {}, token = '') {
 
   if (pathname === '/deliveries/available' && method === 'GET') {
     if (!activeArea) return { area: null, deliveries: [] };
-    ensureBlockOrdersSeeded(db, activeArea.state, activeArea.district, activeArea.block);
-    saveDb(db);
 
     let list = db.deliveries.filter(
       (d) =>

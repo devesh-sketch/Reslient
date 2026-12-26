@@ -1,5 +1,5 @@
 const express = require('express');
-const { db, ensureBlockOrdersSeeded } = require('../db');
+const { db } = require('../db');
 const { RURAL_HIERARCHY, findBlockInfo } = require('../data/ruralAreas');
 const { requireAuth } = require('../middleware/auth');
 
@@ -36,9 +36,6 @@ router.get('/my-areas', requireAuth, (req, res) => {
 
   const areas = rows.map(serializeArea);
   const activeArea = areas.find((a) => a.isActive) || areas[0] || null;
-  if (activeArea) {
-    ensureBlockOrdersSeeded(activeArea.state, activeArea.district, activeArea.block);
-  }
   res.json({ areas, activeArea });
 });
 
@@ -89,8 +86,6 @@ router.post('/select', requireAuth, (req, res) => {
       JSON.stringify(resolvedVillages)
     );
   }
-
-  ensureBlockOrdersSeeded(resolvedState, resolvedDistrict, resolvedBlock);
 
   const rows = db
     .prepare('SELECT * FROM partner_areas WHERE partner_id = ? ORDER BY is_active DESC, id DESC')
