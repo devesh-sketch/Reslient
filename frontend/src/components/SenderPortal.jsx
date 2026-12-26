@@ -15,7 +15,9 @@ import {
 } from 'lucide-react';
 import {
   apiFetch,
+  buildTrackStreamUrl,
   getSenderToken,
+  isUsingOfflineEngine,
   setSenderToken,
   senderApiFetch,
 } from '../api/client';
@@ -75,6 +77,7 @@ export default function SenderPortal({ hierarchy }) {
   const [trackInput, setTrackInput] = useState('');
   const [trackedList, setTrackedList] = useState([]);
   const [trackError, setTrackError] = useState('');
+  const [liveTrackConnected, setLiveTrackConnected] = useState(false);
   const [recentCodes, setRecentCodes] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(RECENT_BOOKINGS_KEY) || '[]');
@@ -122,13 +125,113 @@ export default function SenderPortal({ hierarchy }) {
     return () => window.removeEventListener('resilient-session-expired', onSessionExpired);
   }, []);
 
+  const trackedCodesKey = useMemo(
+    () =>
+      trackedList
+        .map((d) => d?.trackingCode)
+        .filter(Boolean)
+        .slice(0, 50)
+        .join(','),
+    [trackedList]
+  );
+
+  const hasActiveTracked = useMemo(
+    () => trackedList.some((d) => d?.status && d.status !== 'DELIVERED'),
+    [trackedList]
+  );
+
+  function mergeTrackedUpdates(incomingList) {
+    if (!Array.isArray(incomingList) || incomingList.length === 0) return;
+    const byCode = new Map(
+      incomingList.filter((d) => d?.trackingCode).map((d) => [d.trackingCode.toUpperCase(), d])
+    );
+    setTrackedList((prev) =>
+      prev.map((d) => byCode.get(String(d.trackingCode || '').toUpperCase()) || d)
+    );
+    setCreatedOrder((prev) => {
+      if (!prev?.delivery?.trackingCode) return prev;
+      const updated = byCode.get(prev.delivery.trackingCode.toUpperCase());
+      return updated ? { ...prev, delivery: updated } : prev;
+    });
+  }
+
+  useEffect(() => {
+    if (getSenderToken() || recentCodes.length === 0) return undefined;
+    let cancelled = false;
+    apiFetch(`/deliveries/public/track?codes=${encodeURIComponent(recentCodes.join(','))}`)
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.deliveries) && res.deliveries.length > 0) {
+          setTrackedList((prev) => (prev.length === 0 ? res.deliveries : prev));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [recentCodes]);
+
   useEffect(() => {
     if (!senderAccount) return undefined;
     const timer = setInterval(() => {
-      senderApiFetch('/sender-auth/me').catch(() => {});
+      senderApiFetch('/sender-auth/me')
+        .then((data) => {
+          if (Array.isArray(data?.history)) {
+            mergeTrackedUpdates(data.history);
+          }
+        })
+        .catch(() => {});
     }, 6000);
     return () => clearInterval(timer);
   }, [senderAccount]);
+
+  useEffect(() => {
+    if (!trackedCodesKey) {
+      setLiveTrackConnected(false);
+      return undefined;
+    }
+
+    const codes = trackedCodesKey.split(',').filter(Boolean);
+    const refreshTrackedQuietly = () => {
+      apiFetch(`/deliveries/public/track?codes=${encodeURIComponent(codes.join(','))}`)
+        .then((res) => {
+          if (Array.isArray(res?.deliveries)) {
+            mergeTrackedUpdates(res.deliveries);
+          }
+        })
+        .catch(() => {});
+    };
+
+    let es = null;
+    if (!isUsingOfflineEngine() && codes.length > 0) {
+      es = new EventSource(buildTrackStreamUrl(codes));
+      es.addEventListener('connected', () => setLiveTrackConnected(true));
+      es.addEventListener('delivery_updated', (evt) => {
+        try {
+          const payload = JSON.parse(evt.data);
+          if (payload?.delivery) {
+            mergeTrackedUpdates([payload.delivery]);
+          }
+        } catch {
+          // ignore malformed SSE event
+        }
+      });
+      es.onerror = () => {
+        setLiveTrackConnected(false);
+      };
+    } else {
+      setLiveTrackConnected(false);
+    }
+
+    window.addEventListener('storage', refreshTrackedQuietly);
+    const pollTimer = hasActiveTracked ? setInterval(refreshTrackedQuietly, 5000) : null;
+
+    return () => {
+      if (es) es.close();
+      setLiveTrackConnected(false);
+      window.removeEventListener('storage', refreshTrackedQuietly);
+      if (pollTimer) clearInterval(pollTimer);
+    };
+  }, [trackedCodesKey, hasActiveTracked]);
 
   function applySenderAccount(account, history) {
     setSenderSessionNotice('');
@@ -954,13 +1057,19 @@ export default function SenderPortal({ hierarchy }) {
 
           <section className="card card-pad">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <Package size={18} color="#d97706" />
                 <h3 style={{ margin: 0, fontSize: '1.02rem' }}>
                   {senderAccount
                     ? `Order History & Tracking (${senderAccount.userCode})`
                     : 'Track Sent Packages'}
                 </h3>
+                {trackedList.length > 0 && hasActiveTracked && (
+                  <span className="pill pill-green" title="Updates automatically when partner updates location or status">
+                    <span className="live-dot" style={{ marginRight: 2 }} />
+                    {liveTrackConnected ? 'Live Auto-Updating' : 'Auto-Syncing'}
+                  </span>
+                )}
               </div>
               {senderAccount && (
                 <button

@@ -7,6 +7,8 @@ const router = express.Router();
 
 // Real-time SSE subscribers keyed by "state|district|block"
 const blockListeners = new Map();
+// Public live tracking SSE subscribers keyed by uppercase tracking code
+const trackingListeners = new Map();
 
 function makeBlockKey(state, district, block) {
   return `${String(state || '').trim().toLowerCase()}|${String(district || '').trim().toLowerCase()}|${String(block || '').trim().toLowerCase()}`;
@@ -17,6 +19,21 @@ function broadcastToBlock(state, district, block, eventName, payload) {
   const subs = blockListeners.get(key);
   if (!subs || subs.size === 0) return;
   const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const res of subs) {
+    try {
+      res.write(frame);
+    } catch {
+      subs.delete(res);
+    }
+  }
+}
+
+function broadcastDeliveryUpdate(delivery) {
+  const code = String(delivery?.trackingCode || '').trim().toUpperCase();
+  if (!code) return;
+  const subs = trackingListeners.get(code);
+  if (!subs || subs.size === 0) return;
+  const frame = `event: delivery_updated\ndata: ${JSON.stringify({ delivery })}\n\n`;
   for (const res of subs) {
     try {
       res.write(frame);
@@ -329,7 +346,7 @@ router.post(
 router.get(
   '/public/track',
   asyncHandler(async (req, res) => {
-    const { trackingCode, phone } = req.query;
+    const { trackingCode, phone, codes } = req.query;
     if (trackingCode) {
       const row = await queryOne(
         'SELECT * FROM deliveries WHERE upper(tracking_code) = upper(?)',
@@ -339,6 +356,23 @@ router.get(
         return res.status(404).json({ error: 'No package found with that Tracking Code.' });
       }
       return res.json({ deliveries: [await formatDelivery(row)] });
+    }
+
+    if (codes) {
+      const codeList = String(codes)
+        .split(',')
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean)
+        .slice(0, 50);
+      if (codeList.length === 0) {
+        return res.json({ deliveries: [] });
+      }
+      const placeholders = codeList.map(() => '?').join(', ');
+      const rows = await queryAll(
+        `SELECT * FROM deliveries WHERE upper(tracking_code) IN (${placeholders}) ORDER BY id DESC`,
+        ...codeList
+      );
+      return res.json({ deliveries: await formatDeliveries(rows) });
     }
 
     if (phone) {
@@ -353,9 +387,54 @@ router.get(
       return res.json({ deliveries: await formatDeliveries(rows) });
     }
 
-    return res.status(400).json({ error: 'Provide a trackingCode or phone number to track.' });
+    return res.status(400).json({ error: 'Provide a trackingCode, codes, or phone number to track.' });
   })
 );
+
+router.get('/public/track/stream', (req, res) => {
+  const codeList = String(req.query.codes || '')
+    .split(',')
+    .map((c) => c.trim().toUpperCase())
+    .filter(Boolean)
+    .slice(0, 50);
+
+  if (codeList.length === 0) {
+    return res.status(400).json({ error: 'Provide at least one tracking code.' });
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  for (const code of codeList) {
+    if (!trackingListeners.has(code)) {
+      trackingListeners.set(code, new Set());
+    }
+    trackingListeners.get(code).add(res);
+  }
+
+  res.write(`event: connected\ndata: ${JSON.stringify({ codes: codeList })}\n\n`);
+
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(`: ping\n\n`);
+    } catch {
+      clearInterval(heartbeat);
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    for (const code of codeList) {
+      const subs = trackingListeners.get(code);
+      if (subs) {
+        subs.delete(res);
+        if (subs.size === 0) trackingListeners.delete(code);
+      }
+    }
+  });
+});
 
 router.get(
   '/options',
@@ -590,6 +669,7 @@ router.post(
     broadcastToBlock(formatted.state, formatted.district, formatted.block, 'order_claimed', {
       orderId: formatted.id,
     });
+    broadcastDeliveryUpdate(formatted);
     return res.json({ delivery: formatted });
   })
 );
@@ -646,7 +726,9 @@ router.patch(
     }
 
     const updated = await queryOne('SELECT * FROM deliveries WHERE id = ?', id);
-    return res.json({ delivery: await formatDelivery(updated) });
+    const formatted = await formatDelivery(updated);
+    broadcastDeliveryUpdate(formatted);
+    return res.json({ delivery: formatted });
   })
 );
 
@@ -675,7 +757,9 @@ router.patch(
       id
     );
     const updated = await queryOne('SELECT * FROM deliveries WHERE id = ?', id);
-    return res.json({ delivery: await formatDelivery(updated) });
+    const formatted = await formatDelivery(updated);
+    broadcastDeliveryUpdate(formatted);
+    return res.json({ delivery: formatted });
   })
 );
 

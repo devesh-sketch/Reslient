@@ -67,6 +67,11 @@ export function buildStreamUrl(state, district, block, token) {
   );
 }
 
+export function buildTrackStreamUrl(codes) {
+  const list = Array.isArray(codes) ? codes : [codes];
+  return buildApiUrl(`/deliveries/public/track/stream?codes=${encodeURIComponent(list.join(','))}`);
+}
+
 export async function testServerHealth(candidateUrl, timeoutMs = 8000) {
   const clean = normalizeServerUrl(candidateUrl);
   const url = clean ? `${clean}/api/health` : '/api/health';

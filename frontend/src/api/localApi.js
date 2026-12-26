@@ -445,6 +445,19 @@ export async function handleLocalApi(path, options = {}, token = '') {
       if (!found) throw new Error('No package found with that Tracking Code.');
       return { deliveries: [attachPartner(found)] };
     }
+    if (query.codes) {
+      const codeSet = new Set(
+        String(query.codes)
+          .split(',')
+          .map((c) => c.trim().toUpperCase())
+          .filter(Boolean)
+      );
+      const list = db.deliveries
+        .filter((d) => codeSet.has(d.trackingCode.toUpperCase()))
+        .sort((a, b) => b.id - a.id)
+        .map(attachPartner);
+      return { deliveries: list };
+    }
     if (query.phone) {
       const clean = normalizePhone(query.phone);
       const list = db.deliveries
