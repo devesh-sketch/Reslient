@@ -1,6 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { db, normalizePhone, randomDigits } = require('../db');
+const { queryOne, queryAll, execute, asyncHandler, normalizePhone, randomDigits } = require('../db');
 const { DELIVERY_OPTIONS } = require('../data/ruralAreas');
 const { requireSenderAuth, issueSenderSession, clearSenderSession } = require('../middleware/auth');
 
@@ -23,12 +23,10 @@ function formatSenderAccount(row) {
   };
 }
 
-function formatHistoryRow(row) {
+async function formatHistoryRow(row) {
   const option = DELIVERY_OPTIONS.find((o) => o.id === row.delivery_option_id);
   const partnerRow = row.partner_id
-    ? db
-        .prepare('SELECT partner_code, full_name, vehicle_type FROM partners WHERE id = ?')
-        .get(row.partner_id)
+    ? await queryOne('SELECT partner_code, full_name, vehicle_type FROM partners WHERE id = ?', row.partner_id)
     : null;
 
   let currentLocation = row.current_location;
@@ -91,65 +89,67 @@ function formatHistoryRow(row) {
   };
 }
 
-function getSenderHistory(account) {
-  const rows = db
-    .prepare(
-      `SELECT * FROM deliveries
-       WHERE sender_account_id = ? OR (sender_phone = ? AND sender_phone != '')
-       ORDER BY id DESC LIMIT 50`
-    )
-    .all(account.id, account.phone);
-  return rows.map(formatHistoryRow);
+async function getSenderHistory(account) {
+  const rows = account.phone
+    ? await queryAll(
+        'SELECT * FROM deliveries WHERE sender_account_id = ? OR sender_phone = ? ORDER BY id DESC LIMIT 50',
+        account.id,
+        account.phone
+      )
+    : await queryAll(
+        'SELECT * FROM deliveries WHERE sender_account_id = ? ORDER BY id DESC LIMIT 50',
+        account.id
+      );
+  return Promise.all(rows.map(formatHistoryRow));
 }
 
-router.post('/register', (req, res) => {
-  const {
-    accountType = 'DEALER',
-    fullName,
-    shopName = '',
-    phone,
-    password,
-    pickupAddress = '',
-    defaultState = '',
-    defaultDistrict = '',
-    defaultBlock = '',
-  } = req.body || {};
+router.post(
+  '/register',
+  asyncHandler(async (req, res) => {
+    const {
+      accountType = 'DEALER',
+      fullName,
+      shopName = '',
+      phone,
+      password,
+      pickupAddress = '',
+      defaultState = '',
+      defaultDistrict = '',
+      defaultBlock = '',
+    } = req.body || {};
 
-  const cleanType = String(accountType).toUpperCase() === 'CUSTOMER' ? 'CUSTOMER' : 'DEALER';
-  const cleanPhone = normalizePhone(phone);
+    const cleanType = String(accountType).toUpperCase() === 'CUSTOMER' ? 'CUSTOMER' : 'DEALER';
+    const cleanPhone = normalizePhone(phone);
 
-  if (!fullName || String(fullName).trim().length < 2) {
-    return res.status(400).json({ error: 'Please enter your full name.' });
-  }
-  if (cleanType === 'DEALER' && (!shopName || String(shopName).trim().length < 2)) {
-    return res.status(400).json({ error: 'Please enter your Dealer / Shop name.' });
-  }
-  if (cleanPhone.length < 10) {
-    return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
-  }
-  if (!password || String(password).length < 4) {
-    return res.status(400).json({ error: 'Password must be at least 4 characters.' });
-  }
+    if (!fullName || String(fullName).trim().length < 2) {
+      return res.status(400).json({ error: 'Please enter your full name.' });
+    }
+    if (cleanType === 'DEALER' && (!shopName || String(shopName).trim().length < 2)) {
+      return res.status(400).json({ error: 'Please enter your Dealer / Shop name.' });
+    }
+    if (cleanPhone.length < 10) {
+      return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
+    }
+    if (!password || String(password).length < 4) {
+      return res.status(400).json({ error: 'Password must be at least 4 characters.' });
+    }
 
-  const existing = db.prepare('SELECT id FROM sender_accounts WHERE phone = ?').get(cleanPhone);
-  if (existing) {
-    return res.status(409).json({
-      error: 'An account with this mobile number already exists. Please log in using your User ID or mobile number.',
-    });
-  }
+    const existing = await queryOne('SELECT id FROM sender_accounts WHERE phone = ?', cleanPhone);
+    if (existing) {
+      return res.status(409).json({
+        error: 'An account with this mobile number already exists. Please log in using your User ID or mobile number.',
+      });
+    }
 
-  const prefix = cleanType === 'DEALER' ? 'DLR' : 'USR';
-  const userCode = `${prefix}-${randomDigits(4)}`;
-  const passwordHash = bcrypt.hashSync(String(password), 10);
+    const prefix = cleanType === 'DEALER' ? 'DLR' : 'USR';
+    const userCode = `${prefix}-${randomDigits(4)}`;
+    const passwordHash = bcrypt.hashSync(String(password), 10);
 
-  const result = db
-    .prepare(
+    const result = await execute(
       `INSERT INTO sender_accounts (
         user_code, account_type, full_name, shop_name, phone, password_hash,
         pickup_address, default_state, default_district, default_block
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       userCode,
       cleanType,
       String(fullName).trim(),
@@ -162,71 +162,87 @@ router.post('/register', (req, res) => {
       String(defaultBlock || '').trim()
     );
 
-  const accountRow = db.prepare('SELECT * FROM sender_accounts WHERE id = ?').get(result.lastInsertRowid);
-  const token = issueSenderSession(accountRow);
+    const accountRow = await queryOne('SELECT * FROM sender_accounts WHERE id = ?', result.lastInsertRowid);
+    const token = await issueSenderSession(accountRow);
 
-  return res.status(201).json({
-    token,
-    account: formatSenderAccount(accountRow),
-    history: getSenderHistory(accountRow),
-  });
-});
+    return res.status(201).json({
+      token,
+      account: formatSenderAccount(accountRow),
+      history: await getSenderHistory(accountRow),
+    });
+  })
+);
 
-router.post('/login', (req, res) => {
-  const { identifier, password } = req.body || {};
-  const raw = String(identifier || '').trim();
-  const cleanDigits = normalizePhone(raw);
+router.post(
+  '/login',
+  asyncHandler(async (req, res) => {
+    const { identifier, password } = req.body || {};
+    const raw = String(identifier || '').trim();
+    const cleanDigits = normalizePhone(raw);
 
-  if (!raw || !password) {
-    return res.status(400).json({ error: 'User ID (or Mobile Number) and Password are required.' });
-  }
+    if (!raw || !password) {
+      return res.status(400).json({ error: 'User ID (or Mobile Number) and Password are required.' });
+    }
 
-  const accountRow = db
-    .prepare(
-      `SELECT * FROM sender_accounts
-       WHERE upper(user_code) = upper(?) OR (phone = ? AND ? != '')`
-    )
-    .get(raw, cleanDigits, cleanDigits);
+    const accountRow = cleanDigits
+      ? await queryOne(
+          'SELECT * FROM sender_accounts WHERE upper(user_code) = upper(?) OR phone = ?',
+          raw,
+          cleanDigits
+        )
+      : await queryOne('SELECT * FROM sender_accounts WHERE upper(user_code) = upper(?)', raw);
 
-  if (!accountRow || !bcrypt.compareSync(String(password), accountRow.password_hash)) {
-    return res.status(401).json({ error: 'Invalid User ID / Mobile Number or Password.' });
-  }
+    if (!accountRow || !bcrypt.compareSync(String(password), accountRow.password_hash)) {
+      return res.status(401).json({ error: 'Invalid User ID / Mobile Number or Password.' });
+    }
 
-  const token = issueSenderSession(accountRow);
-  return res.json({
-    token,
-    account: formatSenderAccount(accountRow),
-    history: getSenderHistory(accountRow),
-  });
-});
+    const token = await issueSenderSession(accountRow);
+    return res.json({
+      token,
+      account: formatSenderAccount(accountRow),
+      history: await getSenderHistory(accountRow),
+    });
+  })
+);
 
-router.post('/demo', (_req, res) => {
-  const accountRow = db.prepare('SELECT * FROM sender_accounts WHERE user_code = ?').get('DLR-1001');
-  if (!accountRow) {
-    return res.status(404).json({ error: 'Demo dealer account unavailable.' });
-  }
-  const token = issueSenderSession(accountRow);
-  return res.json({
-    token,
-    account: formatSenderAccount(accountRow),
-    history: getSenderHistory(accountRow),
-  });
-});
+router.post(
+  '/demo',
+  asyncHandler(async (_req, res) => {
+    const accountRow = await queryOne('SELECT * FROM sender_accounts WHERE user_code = ?', 'DLR-1001');
+    if (!accountRow) {
+      return res.status(404).json({ error: 'Demo dealer account unavailable.' });
+    }
+    const token = await issueSenderSession(accountRow);
+    return res.json({
+      token,
+      account: formatSenderAccount(accountRow),
+      history: await getSenderHistory(accountRow),
+    });
+  })
+);
 
-router.get('/me', requireSenderAuth, (req, res) => {
-  const accountRow = db.prepare('SELECT * FROM sender_accounts WHERE id = ?').get(req.sender.id);
-  if (!accountRow) {
-    return res.status(404).json({ error: 'Account not found.' });
-  }
-  return res.json({
-    account: formatSenderAccount(accountRow),
-    history: getSenderHistory(accountRow),
-  });
-});
+router.get(
+  '/me',
+  requireSenderAuth,
+  asyncHandler(async (req, res) => {
+    const accountRow = await queryOne('SELECT * FROM sender_accounts WHERE id = ?', req.sender.id);
+    if (!accountRow) {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+    return res.json({
+      account: formatSenderAccount(accountRow),
+      history: await getSenderHistory(accountRow),
+    });
+  })
+);
 
-router.post('/logout', requireSenderAuth, (req, res) => {
-  clearSenderSession(req.sender.id);
-  return res.json({ ok: true });
-});
+router.post(
+  '/logout',
+  requireSenderAuth,
+  asyncHandler(async (req, res) => {
+    await clearSenderSession(req.sender.id);
+    return res.json({ ok: true });
+  })
+);
 
 module.exports = router;

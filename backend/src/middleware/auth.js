@@ -1,12 +1,12 @@
 const { randomUUID } = require('node:crypto');
 const jwt = require('jsonwebtoken');
-const { db } = require('../db');
+const { queryOne, execute } = require('../db');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'rural-edelivery-dev-secret-2026';
 
-function issuePartnerSession(partner) {
+async function issuePartnerSession(partner) {
   const sid = randomUUID();
-  db.prepare('UPDATE partners SET active_session_id = ? WHERE id = ?').run(sid, partner.id);
+  await execute('UPDATE partners SET active_session_id = ? WHERE id = ?', sid, partner.id);
   return jwt.sign(
     {
       role: 'partner',
@@ -20,9 +20,9 @@ function issuePartnerSession(partner) {
   );
 }
 
-function issueSenderSession(account) {
+async function issueSenderSession(account) {
   const sid = randomUUID();
-  db.prepare('UPDATE sender_accounts SET active_session_id = ? WHERE id = ?').run(sid, account.id);
+  await execute('UPDATE sender_accounts SET active_session_id = ? WHERE id = ?', sid, account.id);
   return jwt.sign(
     {
       role: 'sender',
@@ -37,15 +37,15 @@ function issueSenderSession(account) {
   );
 }
 
-function clearPartnerSession(partnerId) {
-  db.prepare("UPDATE partners SET active_session_id = '' WHERE id = ?").run(partnerId);
+async function clearPartnerSession(partnerId) {
+  await execute("UPDATE partners SET active_session_id = '' WHERE id = ?", partnerId);
 }
 
-function clearSenderSession(senderId) {
-  db.prepare("UPDATE sender_accounts SET active_session_id = '' WHERE id = ?").run(senderId);
+async function clearSenderSession(senderId) {
+  await execute("UPDATE sender_accounts SET active_session_id = '' WHERE id = ?", senderId);
 }
 
-function verifyActiveSessionToken(token, tableName, expectedRole, defaultExpiredMsg) {
+async function verifyActiveSessionToken(token, tableName, expectedRole, defaultExpiredMsg) {
   let decoded;
   try {
     decoded = jwt.verify(token, JWT_SECRET);
@@ -63,7 +63,7 @@ function verifyActiveSessionToken(token, tableName, expectedRole, defaultExpired
     throw err;
   }
 
-  const row = db.prepare(`SELECT active_session_id FROM ${tableName} WHERE id = ?`).get(decoded.id);
+  const row = await queryOne(`SELECT active_session_id FROM ${tableName} WHERE id = ?`, decoded.id);
   if (!row || !row.active_session_id || !decoded.sid || row.active_session_id !== decoded.sid) {
     const err = new Error('Logged out because this account was signed in on another device.');
     err.status = 401;
@@ -92,7 +92,7 @@ function verifySenderToken(token) {
   );
 }
 
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
 
@@ -101,14 +101,14 @@ function requireAuth(req, res, next) {
   }
 
   try {
-    req.partner = verifyPartnerToken(token);
+    req.partner = await verifyPartnerToken(token);
     return next();
   } catch (err) {
     return res.status(err.status || 401).json({ error: err.message, code: err.code });
   }
 }
 
-function requireSenderAuth(req, res, next) {
+async function requireSenderAuth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
 
@@ -117,19 +117,19 @@ function requireSenderAuth(req, res, next) {
   }
 
   try {
-    req.sender = verifySenderToken(token);
+    req.sender = await verifySenderToken(token);
     return next();
   } catch (err) {
     return res.status(err.status || 401).json({ error: err.message, code: err.code });
   }
 }
 
-function optionalSenderAuth(req, _res, next) {
+async function optionalSenderAuth(req, _res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   if (token) {
     try {
-      req.sender = verifySenderToken(token);
+      req.sender = await verifySenderToken(token);
     } catch {
       // ignore invalid optional token
     }

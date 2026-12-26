@@ -1,5 +1,5 @@
 const express = require('express');
-const { db } = require('../db');
+const { queryOne, queryAll, execute, asyncHandler } = require('../db');
 const { RURAL_HIERARCHY, findBlockInfo } = require('../data/ruralAreas');
 const { requireAuth } = require('../middleware/auth');
 
@@ -29,96 +29,115 @@ router.get('/hierarchy', (_req, res) => {
   res.json({ states: RURAL_HIERARCHY });
 });
 
-router.get('/my-areas', requireAuth, (req, res) => {
-  const rows = db
-    .prepare('SELECT * FROM partner_areas WHERE partner_id = ? ORDER BY is_active DESC, id DESC')
-    .all(req.partner.id);
+router.get(
+  '/my-areas',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const rows = await queryAll(
+      'SELECT * FROM partner_areas WHERE partner_id = ? ORDER BY is_active DESC, id DESC',
+      req.partner.id
+    );
 
-  const areas = rows.map(serializeArea);
-  const activeArea = areas.find((a) => a.isActive) || areas[0] || null;
-  res.json({ areas, activeArea });
-});
+    const areas = rows.map(serializeArea);
+    const activeArea = areas.find((a) => a.isActive) || areas[0] || null;
+    res.json({ areas, activeArea });
+  })
+);
 
-router.post('/select', requireAuth, (req, res) => {
-  const { state, district, block, pincode = '', villages = [] } = req.body || {};
+router.post(
+  '/select',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const { state, district, block, pincode = '', villages = [] } = req.body || {};
 
-  if (!state || !district || !block) {
-    return res.status(400).json({
-      error: 'Please select (a) State, (b) District, and (c) Block.',
-    });
-  }
+    if (!state || !district || !block) {
+      return res.status(400).json({
+        error: 'Please select (a) State, (b) District, and (c) Block.',
+      });
+    }
 
-  const blockInfo = findBlockInfo(state, district, block);
-  const resolvedState = blockInfo ? blockInfo.state : String(state).trim();
-  const resolvedDistrict = blockInfo ? blockInfo.district : String(district).trim();
-  const resolvedBlock = blockInfo ? blockInfo.block : String(block).trim();
-  const resolvedPincode = String(pincode || blockInfo?.pincode || '').trim();
-  const resolvedVillages =
-    Array.isArray(villages) && villages.length > 0
-      ? villages
-      : blockInfo?.villages || [`${resolvedBlock} Main`, `${resolvedBlock} Rural`];
+    const blockInfo = findBlockInfo(state, district, block);
+    const resolvedState = blockInfo ? blockInfo.state : String(state).trim();
+    const resolvedDistrict = blockInfo ? blockInfo.district : String(district).trim();
+    const resolvedBlock = blockInfo ? blockInfo.block : String(block).trim();
+    const resolvedPincode = String(pincode || blockInfo?.pincode || '').trim();
+    const resolvedVillages =
+      Array.isArray(villages) && villages.length > 0
+        ? villages
+        : blockInfo?.villages || [`${resolvedBlock} Main`, `${resolvedBlock} Rural`];
 
-  db.prepare('UPDATE partner_areas SET is_active = 0 WHERE partner_id = ?').run(req.partner.id);
+    await execute('UPDATE partner_areas SET is_active = 0 WHERE partner_id = ?', req.partner.id);
 
-  const existing = db
-    .prepare(
+    const existing = await queryOne(
       `SELECT id FROM partner_areas
-       WHERE partner_id = ? AND lower(state) = lower(?) AND lower(district) = lower(?) AND lower(block) = lower(?)`
-    )
-    .get(req.partner.id, resolvedState, resolvedDistrict, resolvedBlock);
-
-  if (existing) {
-    db.prepare(
-      `UPDATE partner_areas
-       SET pincode = ?, villages_json = ?, is_active = 1
-       WHERE id = ?`
-    ).run(resolvedPincode, JSON.stringify(resolvedVillages), existing.id);
-  } else {
-    db.prepare(
-      `INSERT INTO partner_areas (partner_id, state, district, block, pincode, villages_json, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, 1)`
-    ).run(
+       WHERE partner_id = ? AND lower(state) = lower(?) AND lower(district) = lower(?) AND lower(block) = lower(?)`,
       req.partner.id,
       resolvedState,
       resolvedDistrict,
-      resolvedBlock,
-      resolvedPincode,
-      JSON.stringify(resolvedVillages)
+      resolvedBlock
     );
-  }
 
-  const rows = db
-    .prepare('SELECT * FROM partner_areas WHERE partner_id = ? ORDER BY is_active DESC, id DESC')
-    .all(req.partner.id);
+    if (existing) {
+      await execute(
+        `UPDATE partner_areas
+         SET pincode = ?, villages_json = ?, is_active = 1
+         WHERE id = ?`,
+        resolvedPincode,
+        JSON.stringify(resolvedVillages),
+        existing.id
+      );
+    } else {
+      await execute(
+        `INSERT INTO partner_areas (partner_id, state, district, block, pincode, villages_json, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, 1)`,
+        req.partner.id,
+        resolvedState,
+        resolvedDistrict,
+        resolvedBlock,
+        resolvedPincode,
+        JSON.stringify(resolvedVillages)
+      );
+    }
 
-  const areas = rows.map(serializeArea);
-  const activeArea = areas.find((a) => a.isActive) || areas[0] || null;
+    const rows = await queryAll(
+      'SELECT * FROM partner_areas WHERE partner_id = ? ORDER BY is_active DESC, id DESC',
+      req.partner.id
+    );
 
-  return res.json({
-    message: `Operating area set to ${resolvedBlock}, ${resolvedDistrict}, ${resolvedState}`,
-    areas,
-    activeArea,
-  });
-});
+    const areas = rows.map(serializeArea);
+    const activeArea = areas.find((a) => a.isActive) || areas[0] || null;
 
-router.delete('/:id', requireAuth, (req, res) => {
-  const areaId = Number(req.params.id);
-  db.prepare('DELETE FROM partner_areas WHERE id = ? AND partner_id = ?').run(areaId, req.partner.id);
+    return res.json({
+      message: `Operating area set to ${resolvedBlock}, ${resolvedDistrict}, ${resolvedState}`,
+      areas,
+      activeArea,
+    });
+  })
+);
 
-  const rows = db
-    .prepare('SELECT * FROM partner_areas WHERE partner_id = ? ORDER BY is_active DESC, id DESC')
-    .all(req.partner.id);
+router.delete(
+  '/:id',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const areaId = Number(req.params.id);
+    await execute('DELETE FROM partner_areas WHERE id = ? AND partner_id = ?', areaId, req.partner.id);
 
-  if (rows.length > 0 && !rows.some((r) => r.is_active === 1)) {
-    db.prepare('UPDATE partner_areas SET is_active = 1 WHERE id = ?').run(rows[0].id);
-    rows[0].is_active = 1;
-  }
+    const rows = await queryAll(
+      'SELECT * FROM partner_areas WHERE partner_id = ? ORDER BY is_active DESC, id DESC',
+      req.partner.id
+    );
 
-  const areas = rows.map(serializeArea);
-  return res.json({
-    areas,
-    activeArea: areas.find((a) => a.isActive) || null,
-  });
-});
+    if (rows.length > 0 && !rows.some((r) => r.is_active === 1)) {
+      await execute('UPDATE partner_areas SET is_active = 1 WHERE id = ?', rows[0].id);
+      rows[0].is_active = 1;
+    }
+
+    const areas = rows.map(serializeArea);
+    return res.json({
+      areas,
+      activeArea: areas.find((a) => a.isActive) || null,
+    });
+  })
+);
 
 module.exports = router;

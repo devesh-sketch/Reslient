@@ -3,7 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const express = require('express');
 const cors = require('cors');
-require('./db');
+const { initDb, isPostgres } = require('./db');
 
 const authRoutes = require('./routes/auth');
 const senderAuthRoutes = require('./routes/senderAuth');
@@ -34,6 +34,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     status: 'ok',
     service: 'rural-edelivery-backend',
+    storage: isPostgres ? 'postgres' : 'sqlite-local',
     port: PORT,
     networkUrls,
   });
@@ -59,9 +60,16 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: 'Unexpected server error.' });
 });
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Rural eDelivery API listening on http://localhost:${PORT}`);
-  for (const ip of getLanIpv4Addresses()) {
-    console.log(`LAN Access URL: http://${ip}:${PORT}`);
-  }
-});
+initDb()
+  .then(() => {
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Rural eDelivery API listening on http://localhost:${PORT} [${isPostgres ? 'postgres' : 'sqlite'}]`);
+      for (const ip of getLanIpv4Addresses()) {
+        console.log(`LAN Access URL: http://${ip}:${PORT}`);
+      }
+    });
+  })
+  .catch((err) => {
+    console.error('Failed to initialize database:', err);
+    process.exit(1);
+  });
