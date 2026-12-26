@@ -189,6 +189,11 @@ function loadDb() {
         parsed.cleanedDefaultOrdersV1 = true;
         saveDb(parsed);
       }
+      if (!parsed.clearedDefaultOptionsV1) {
+        parsed.partners = (parsed.partners || []).map((p) => ({ ...p, enabledOptions: [] }));
+        parsed.clearedDefaultOptionsV1 = true;
+        saveDb(parsed);
+      }
       return parsed;
     }
   } catch {
@@ -205,7 +210,7 @@ function loadDb() {
     vehicleNumber: 'UP-65-AB-4821',
     idLast4: '4912',
     isVerified: true,
-    enabledOptions: DELIVERY_OPTIONS.map((o) => o.id),
+    enabledOptions: [],
     createdAt: new Date().toISOString(),
   };
 
@@ -215,6 +220,7 @@ function loadDb() {
     nextAreaId: 2,
     nextDeliveryId: 1,
     cleanedDefaultOrdersV1: true,
+    clearedDefaultOptionsV1: true,
     partners: [demoPartner],
     senderAccounts: [],
     areas: [
@@ -572,7 +578,7 @@ export async function handleLocalApi(path, options = {}, token = '') {
       vehicleNumber: String(body.vehicleNumber || '').trim().toUpperCase(),
       idLast4: String(body.idLast4 || '').replace(/\D/g, '').slice(-4),
       isVerified: true,
-      enabledOptions: DELIVERY_OPTIONS.map((o) => o.id),
+      enabledOptions: [],
       createdAt: new Date().toISOString(),
     };
     db.partners.push(partner);

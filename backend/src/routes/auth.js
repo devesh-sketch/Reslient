@@ -83,7 +83,7 @@ router.post(
 
     const passwordHash = bcrypt.hashSync(String(password), 10);
     const partnerCode = `RDP-${randomDigits(4)}`;
-    const allOptionIds = JSON.stringify(DELIVERY_OPTIONS.map((o) => o.id));
+    const defaultOptionIds = JSON.stringify([]);
 
     const result = await execute(
       `INSERT INTO partners (partner_code, full_name, phone, password_hash, vehicle_type, vehicle_number, id_last4, is_verified, enabled_options_json)
@@ -95,7 +95,7 @@ router.post(
       String(vehicleType || 'Two-Wheeler / Bike'),
       String(vehicleNumber || '').trim().toUpperCase(),
       String(idLast4 || '').replace(/\D/g, '').slice(-4),
-      allOptionIds
+      defaultOptionIds
     );
 
     const partnerId = result.lastInsertRowid;

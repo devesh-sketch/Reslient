@@ -367,10 +367,10 @@ export default function App() {
               <div className={`step-card ${activeArea ? 'active' : ''}`}>
                 <div className="step-num">3</div>
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>All Delivery Options</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Delivery Options</div>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                     {activeArea
-                      ? `${options.length} modes · ${availableDeliveries.length} open orders`
+                      ? `${options.filter((o) => o.isEnabledByPartner).length} enabled · ${availableDeliveries.length} open orders`
                       : 'Waiting for Block selection'}
                   </div>
                 </div>

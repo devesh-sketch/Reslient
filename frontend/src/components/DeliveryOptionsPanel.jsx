@@ -39,15 +39,22 @@ export default function DeliveryOptionsPanel({
     );
   }
 
+  const activeCount = options.filter((o) => o.isEnabledByPartner).length;
+
   return (
     <section style={{ marginBottom: 22 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
-            All Rural Delivery Options in {activeArea.block} Block
-          </h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
+              Delivery Options in {activeArea.block} Block
+            </h2>
+            <span className={`pill ${activeCount > 0 ? 'pill-blue' : 'pill-gray'}`}>
+              {activeCount} enabled
+            </span>
+          </div>
           <p style={{ margin: '2px 0 0', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-            Click any delivery option to filter matching orders below, or toggle which services you accept.
+            No options are enabled by default. Click <strong>Enable</strong> on the services you offer in {activeArea.block}, or click a card to filter orders.
           </p>
         </div>
 
@@ -57,7 +64,7 @@ export default function DeliveryOptionsPanel({
             className="btn btn-outline btn-sm"
             onClick={() => onSelectOptionFilter('ALL')}
           >
-            Show All 6 Delivery Options
+            Show All {options.length} Options
           </button>
         )}
       </div>

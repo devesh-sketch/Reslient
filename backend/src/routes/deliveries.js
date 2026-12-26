@@ -367,14 +367,14 @@ router.get(
       req.partner.id
     );
 
-    let enabledSet = new Set(DELIVERY_OPTIONS.map((o) => o.id));
+    let enabledSet = new Set();
     try {
       const parsed = JSON.parse(partnerRow?.enabled_options_json || '[]');
       if (Array.isArray(parsed)) {
         enabledSet = new Set(parsed);
       }
     } catch {
-      // keep default
+      // keep empty default
     }
 
     let countsByOption = {};

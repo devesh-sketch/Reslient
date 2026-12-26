@@ -192,6 +192,12 @@ async function initPostgresSchema() {
       active_session_id TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'))
     );
+
+    CREATE TABLE IF NOT EXISTS app_migrations (
+      id SERIAL PRIMARY KEY,
+      key TEXT NOT NULL UNIQUE,
+      applied_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'))
+    );
   `);
 
   await pgPool.query(`
@@ -276,6 +282,12 @@ function initSqliteSchema() {
       active_session_id TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS app_migrations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      key TEXT NOT NULL UNIQUE,
+      applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   ensureSqliteColumns('partners', [['active_session_id', "TEXT NOT NULL DEFAULT ''"]]);
@@ -339,13 +351,22 @@ async function cleanupDefaultSeededOrders() {
   );
 }
 
+async function migrateClearDefaultOptionsOnce() {
+  const key = 'default_options_cleared_v1';
+  const done = await queryOne('SELECT id FROM app_migrations WHERE key = ?', key);
+  if (done) return;
+
+  await execute("UPDATE partners SET enabled_options_json = '[]'");
+  await execute('INSERT INTO app_migrations (key) VALUES (?)', key);
+}
+
 async function seedDemoPartner() {
   const demoPhone = '9876543210';
   const existing = await queryOne('SELECT id FROM partners WHERE phone = ?', demoPhone);
   if (existing) return;
 
   const hash = bcrypt.hashSync('demo1234', 10);
-  const allOptionIds = JSON.stringify(DELIVERY_OPTIONS.map((o) => o.id));
+  const defaultOptionIds = JSON.stringify([]);
   const result = await execute(
     `INSERT INTO partners (partner_code, full_name, phone, password_hash, vehicle_type, vehicle_number, id_last4, is_verified, enabled_options_json)
      VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
@@ -356,7 +377,7 @@ async function seedDemoPartner() {
     'Two-Wheeler / Bike',
     'UP-65-AB-4821',
     '4912',
-    allOptionIds
+    defaultOptionIds
   );
 
   const partnerId = result.lastInsertRowid;
@@ -407,6 +428,7 @@ async function initDb() {
       await seedDemoPartner();
       await seedDemoDealer();
       await cleanupDefaultSeededOrders();
+      await migrateClearDefaultOptionsOnce();
     })();
   }
   return initPromise;
